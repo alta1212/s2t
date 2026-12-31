@@ -5,9 +5,12 @@ const ENGINE = "engine/";
 const LOCAL = "models/";
 const REMOTE = "https://dkaraush.github.io/tinyasr/models/";
 
+/** Some hosts (Cloudflare among them) answer a missing file with index.html and a 200. */
+const found = (r: Response) => r.ok && !r.headers.get("content-type")?.includes("text/html");
+
 async function getBytes(url: string) {
   const r = await fetch(url);
-  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  if (!found(r)) throw new Error(`Máy chủ không có tệp ${url}`);
   return r.arrayBuffer();
 }
 /** The relaxed-SIMD build where the browser supports it (same results, faster), else the plain one. */
@@ -18,8 +21,7 @@ async function getWasm(name: string) {
 /** Our own copy when there is one, else the project's site. */
 async function fetchModel(file: string) {
   const local = await fetch(`${LOCAL}${file}.gz`).catch(() => null);
-  // some hosts answer a missing file with their index.html and a 200
-  if (local?.ok && !local.headers.get("content-type")?.includes("text/html")) return local;
+  if (local && found(local)) return local;
   const r = await fetch(`${REMOTE}${file}.gz`);
   if (!r.ok) throw new Error(`Không tải được ${file}: HTTP ${r.status}`);
   return r;

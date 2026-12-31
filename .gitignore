@@ -1,4 +1,5 @@
 node_modules
 dist
-public/engine
-public/models
+.wrangler
+# Speech models are over Cloudflare's 25 MiB per-file limit: the deployed site loads them from dkaraush.github.io
+public/models/*.tzf.gz

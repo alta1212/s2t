@@ -10,4 +10,4 @@ npm run dev
 
 - Thêm mô hình chạy cục bộ: `npm run assets -- fr-de ja` (tên trong `src/languages.ts`). Mô hình chưa có trong `public/models` sẽ được tải từ `dkaraush.github.io` khi dùng.
 - Ghi âm cần `localhost` hoặc HTTPS.
-- Khi triển khai, máy chủ nên gửi `Cross-Origin-Opener-Policy: same-origin` và `Cross-Origin-Embedder-Policy: require-corp` để chạy đa luồng. Thiếu hai header này ứng dụng vẫn chạy, nhưng chỉ một luồng.
+- Cloudflare: build command `npm run build`, thư mục xuất `dist`. `public/_headers` bật đa luồng. Engine nằm sẵn trong git; mô hình giọng nói (`*.tzf.gz`) vượt giới hạn 25 MiB mỗi tệp nên trang đã deploy tải chúng từ `dkaraush.github.io`.
