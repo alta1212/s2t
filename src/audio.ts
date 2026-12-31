@@ -94,3 +94,17 @@ export function toWav(chunks: Float32Array[]): Blob {
   for (const c of chunks) for (const s of c) pcm[o++] = Math.max(-1, Math.min(1, s)) * 32767;
   return new Blob([v.buffer, pcm], { type: "audio/wav" });
 }
+
+export function concat(chunks: Float32Array[]): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(chunks.reduce((s, c) => s + c.length, 0));
+  let o = 0;
+  for (const c of chunks) { out.set(c, o); o += c.length; }
+  return out;
+}
+
+/** Average level, dBFS. */
+export function loudness(pcm: Float32Array) {
+  let e = 0;
+  for (const v of pcm) e += v * v;
+  return 10 * Math.log10(e / Math.max(1, pcm.length) + 1e-12);
+}

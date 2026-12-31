@@ -54,3 +54,11 @@ const rank = (l: Language) => { const i = FIRST.indexOf(l.code); return i < 0 ? 
 export const LANGUAGES: Language[] = Object.entries(MODELS)
   .flatMap(([model, codes]) => codes.split(" ").map(code => ({ code, name: nameOf(code), model })))
   .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, "vi"));
+
+/** The language for a code from the detector or the browser ("zh", "vi-VN"): exact, else its first variant. */
+export function findLanguage(code: string): Language | undefined {
+  const base = (c: string) => c.split(/[-_]/)[0];
+  const same = LANGUAGES.filter(l => base(l.code) === base(code));
+  const main: Record<string, string> = { zh: "zh-Hans", uz: "uz-Latn", no: "no-Bokmål", ku: "ku-Kurmanji", nn: "no-Nynorsk" };
+  return LANGUAGES.find(l => l.code === code) ?? LANGUAGES.find(l => l.code === main[base(code)]) ?? same[0];
+}

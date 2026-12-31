@@ -12,4 +12,4 @@ get() {
 }
 for f in tinyasr tinyasr-relaxed tinyasr-mt tinyasr-mt-relaxed; do get "$SITE/web/$f.wasm" "public/engine/$f.wasm"; done
 [ $# -gt 0 ] || set -- vi en-ru-uk
-for f in silero_vad.onnx tinypar.tpar "${@/%/.tzf}"; do get "$SITE/models/$f.gz" "public/models/$f.gz"; done
+for f in silero_vad.onnx tinypar.tpar tinylid.bin "${@/%/.tzf}"; do get "$SITE/models/$f.gz" "public/models/$f.gz"; done

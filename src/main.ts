@@ -1,7 +1,8 @@
-import { decodeFile, Mic, RATE, toWav } from "./audio";
+import { concat, decodeFile, loudness, Mic, RATE, toWav } from "./audio";
 import { Recognizer } from "./engine/client";
-import { LANGUAGES } from "./languages";
-import { type Cue, toCues, toJson, toSrt, toText, toVtt } from "./subtitles";
+import type { Detection } from "./engine/protocol";
+import { findLanguage, type Language, LANGUAGES } from "./languages";
+import { type Cue, isBreak, toCues, toJson, toSrt, toText, toVtt } from "./subtitles";
 import { Transcript } from "./transcript";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -9,6 +10,8 @@ const lang = $<HTMLSelectElement>("lang"), record = $<HTMLButtonElement>("record
 const file = $<HTMLInputElement>("file"), stage = $("stage"), player = $<HTMLVideoElement>("player");
 const meter = $<HTMLCanvasElement>("meter"), caption = $("caption"), progress = $<HTMLProgressElement>("progress");
 const textView = $("text"), jsonView = $("json"), exportsBar = $("exports");
+
+const again = $<HTMLButtonElement>("again"), music = $<HTMLInputElement>("music");
 
 const engine = new Recognizer();
 const transcript = new Transcript(textView);
@@ -26,7 +29,8 @@ function setState(s: State) {
   state = s;
   const rec = s === "recording";
   record.disabled = s === "loading" || s === "busy";
-  open.disabled = lang.disabled = s !== "idle";
+  open.disabled = lang.disabled = music.disabled = again.disabled = s !== "idle";
+  again.hidden = !opened && !recorded.length;
   record.classList.toggle("on", rec);
   record.querySelector("span")!.textContent = rec ? "Dừng" : "Ghi âm";
   const ready = s === "idle" && transcript.words.length > 0;
@@ -116,22 +120,39 @@ engine.onError = err => {
   if (state === "recording") void stopRecording();
 };
 
-const selected = () => LANGUAGES[Number(lang.value)];
-async function loadModel() {
-  const { model } = selected();
-  say("Đang tải mô hình…");
+const AUTO = "auto";
+const selected = () => lang.value === AUTO ? null : findLanguage(lang.value)!;
+/** Languages this person is likely to use, the last one first. */
+function usual(): Language[] {
+  const codes = [localStorage.getItem("lastLang") ?? "", ...navigator.languages, "vi", "en"];
+  return [...new Set(codes.map(c => c && findLanguage(c)).filter(l => !!l))];
+}
+/** sure: false when the detector could not tell, and the likeliest of the usual languages was taken. */
+function choose(d: Detection): { language: Language; sure: boolean } {
+  const top = d.top[0], found = findLanguage(top.lang);
+  // singing misleads the detector (it can be 60% sure of a wrong language), so it has to be surer there
+  if (found && top.p >= (d.speech > 0.5 ? 0.6 : 0.8)) return { language: found, sure: true };
+  const p = (l: Language) => d.top.find(t => findLanguage(t.lang) === l)?.p ?? 0;
+  return { language: usual().reduce((best, l) => p(l) > p(best) ? l : best), sure: false };
+}
+function setLanguage(l: Language) {
+  source.language = l.code;
+  localStorage.setItem("lastLang", l.code);
+}
+
+async function loadModel(l: Language, withMusic = false) {
+  say(`Đang nạp mô hình ${l.name}…`);
   bar(null);
-  await engine.load(model, (got, total) => {
+  return engine.load(l.model, (got, total) => {
     bar(total ? got / total : null);
-    say(got === total ? "Đang nạp mô hình…" : `Đang tải mô hình… ${(got / 1e6).toFixed(0)}${total ? ` / ${(total / 1e6).toFixed(0)}` : ""} MB`);
-  });
+    say(`Đang tải mô hình ${l.name}… ${(got / 1e6).toFixed(0)}${total ? ` / ${(total / 1e6).toFixed(0)}` : ""} MB`);
+  }, withMusic);
 }
 function begin(name: string) {
   transcript.clear();
   textView.classList.remove("playable");
   cues = [];
-  recorded = [];
-  source = { name, language: selected().code, duration: 0 };
+  source = { name, language: "", duration: 0 };
 }
 function finish() {
   cues = toCues(transcript.words);
@@ -141,12 +162,48 @@ function finish() {
   tick();
 }
 
-async function transcribeFile(f: File) {
+const DETECT_SECONDS = 300;
+const spokenWords = () => transcript.words.filter(w => !isBreak(w)).length;
+
+/** Transcribes a whole recording and says how it went. */
+async function recognize(pcm: Float32Array<ArrayBuffer>) {
+  fromFile = true;
+  source.duration = pcm.length / RATE;
+  let language = selected(), sure = true;
+  if (!language) {
+    say("Đang phát hiện ngôn ngữ…");
+    bar(null);
+    ({ language, sure } = choose(await engine.detect(pcm.slice(0, DETECT_SECONDS * RATE))));
+  }
+  setLanguage(language);
+  let withMusic = music.checked;
+  const pass = async () => {
+    const model = await loadModel(language, withMusic);
+    engine.onProgress(0);
+    return engine.transcribe(model, language.code, pcm);
+  };
+  let speed = await pass();
+  // almost nothing in a recording that is not silent: probably singing, which the speech filter leaves out
+  if (!withMusic && spokenWords() < source.duration * 0.2 && loudness(pcm) > -45) {
+    withMusic = true;
+    transcript.clear();
+    speed = await pass();
+  }
+  finish();
+  if (!spokenWords()) return say(`Không nhận ra lời nói nào (${language.name}). Hãy thử chọn ngôn ngữ khác.`);
+  const how = withMusic ? "Nghe như có nhạc, nên lời có thể sai nhiều." : `Nhanh gấp ${speed.toFixed(0)} lần thời gian thực.`;
+  say(sure ? `Xong: ${language.name}. ${how}`
+    : `Không chắc ngôn ngữ, đã dùng ${language.name}. Nếu sai, hãy chọn lại rồi bấm Nhận dạng lại. ${withMusic ? how : ""}`);
+}
+
+let opened: File | null = null;
+async function transcribeFile(f: File, reopen = true) {
   if (state !== "idle") return;
   begin(f.name);
+  recorded = [];
+  opened = f;
   setState("busy");
-  fromFile = true;
-  setMedia(f, f.type.startsWith("video") ? "video" : "audio");
+  if (reopen) setMedia(f, f.type.startsWith("video") ? "video" : "audio");
   try {
     say(`Đang đọc ${f.name}…`);
     bar(null);
@@ -154,34 +211,74 @@ async function transcribeFile(f: File) {
       console.error(err);
       throw new Error("trình duyệt không giải mã được âm thanh trong tệp này. Hãy thử MP4, WebM, MP3, WAV hoặc M4A");
     });
-    source.duration = pcm.length / RATE;
-    await loadModel();
-    engine.onProgress(0);
-    const { model, code } = selected();
-    const speed = await engine.transcribe(model, code, pcm);
-    finish();
-    say(transcript.words.length ? `Xong, nhanh gấp ${speed.toFixed(0)} lần thời gian thực. Bấm vào chữ để nghe.` : "Không nhận ra lời nói nào. Hãy kiểm tra ngôn ngữ đã chọn.");
+    await recognize(pcm);
   } catch (err) {
     finish();
     failed("Không xử lý được tệp", err);
   }
 }
+again.addEventListener("click", async () => {
+  if (state !== "idle") return;
+  player.pause();
+  if (opened) return transcribeFile(opened, false);
+  const { name } = source;
+  begin(name);
+  setState("busy");
+  try { await recognize(concat(recorded)); } catch (err) { finish(); failed("Lỗi nhận dạng", err); }
+});
+
+/** The recording in progress. checks: how many times its language was looked at; settled: no more looking. */
+interface Live { language: Language; checks: number; checking: boolean; settled: boolean }
+let live: Live | null = null;
+const CHECK_AT = [2, 4, 8, 15, 30]; // seconds of recording
+
+/** Restarts recognition in another language, from the beginning of the recording. */
+async function switchLanguage(l: Language, still: () => boolean) {
+  const model = await loadModel(l);
+  progress.hidden = true;
+  if (!still()) return;
+  setLanguage(l);
+  transcript.clear();
+  engine.start(model, l.code);
+  for (const c of recorded) engine.push(c.slice());
+}
+async function checkLanguage(rec: Live) {
+  const seconds = recorded.length * recorded[0].length / RATE;
+  if (rec.checking || rec.settled || seconds < (CHECK_AT[rec.checks] ?? Infinity)) return;
+  rec.checking = true;
+  rec.checks++;
+  try {
+    const d = await engine.detect(concat(recorded));
+    const { language, sure } = choose(d);
+    if (live !== rec || !sure || d.speech < 1) return;
+    if (language !== rec.language) await switchLanguage(language, () => live === rec);
+    if (live !== rec) return;
+    rec.language = language;
+    rec.settled = d.speech >= 3; // an early answer is checked once more
+    say(`Đang nghe ${language.name}…`);
+  } catch (err) { console.warn("language detection:", err); }
+  finally { rec.checking = false; if (live === rec) progress.hidden = true; }
+}
 
 async function startRecording() {
   if (state !== "idle") return;
   begin(`ghi-am-${new Date().toLocaleString("sv").replace(/[ :]/g, "-")}`);
+  recorded = [];
+  opened = null;
   setState("busy");
   fromFile = false;
   setMedia(null, "recording");
   levels.fill(0);
   drawMeter();
   let samples = 0;
+  const auto = !selected(), language = selected() ?? usual()[0];
+  const rec: Live = live = { language, checks: 0, checking: false, settled: !auto };
+  setLanguage(language);
   try {
-    await loadModel();
+    const model = await loadModel(language);
     progress.hidden = true;
     say("Đang chờ quyền dùng micro…");
-    const { model, code } = selected();
-    engine.start(model, code);
+    engine.start(model, language.code);
     mic = new Mic(pcm => {
       recorded.push(pcm.slice());
       samples += pcm.length;
@@ -189,12 +286,14 @@ async function startRecording() {
       engine.push(pcm);
       const s = Math.floor(samples / RATE);
       if (s !== Math.floor((samples - 640) / RATE)) timer(s);
+      if (state === "recording") void checkLanguage(rec);
     });
     await mic.open();
     setState("recording");
-    say("Đang nghe…");
+    say(auto ? "Đang nghe và phát hiện ngôn ngữ…" : `Đang nghe ${language.name}…`);
     timer(0);
   } catch (err) {
+    live = null;
     mic?.close();
     mic = null;
     await engine.stop().catch(console.warn);
@@ -208,17 +307,26 @@ async function startRecording() {
 const timer = (s: number) => { stage.dataset.time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
 async function stopRecording() {
+  const rec = live;
+  live = null;
   mic?.close();
   mic = null;
   setState("busy");
   say("Đang hoàn thiện văn bản…");
   let error: unknown = null;
+  try {
+    if (rec && !rec.settled && recorded.length) {
+      const { language, sure } = choose(await engine.detect(concat(recorded)));
+      if (sure && source.language !== language.code) await switchLanguage(language, () => true);
+    }
+  } catch (err) { console.warn("language detection:", err); }
   await engine.stop().catch(err => { error = err; });
   source.duration = recorded.reduce((s, c) => s + c.length, 0) / RATE;
   setMedia(recorded.length ? toWav(recorded) : null, recorded.length ? "audio" : "empty");
   finish();
   if (error) failed("Lỗi nhận dạng", error);
-  else say(transcript.words.length ? "Đã ghi xong. Bấm vào chữ để nghe." : "Không nhận ra lời nói nào. Hãy kiểm tra micro và ngôn ngữ đã chọn.");
+  else say(spokenWords() ? `Đã ghi xong: ${findLanguage(source.language)?.name}. Bấm vào chữ để nghe.`
+    : "Không nhận ra lời nói nào. Hãy kiểm tra micro và ngôn ngữ đã chọn.");
 }
 
 // ---- level meter ----
@@ -292,9 +400,11 @@ document.addEventListener("drop", ev => {
   if (f) void transcribeFile(f);
 });
 
-LANGUAGES.forEach((l, i) => lang.add(new Option(l.name, String(i))));
-lang.value = String(Math.max(0, LANGUAGES.findIndex(l => l.code === localStorage.getItem("lang"))));
-lang.addEventListener("change", () => localStorage.setItem("lang", selected().code));
+lang.add(new Option("Tự phát hiện", AUTO));
+for (const l of LANGUAGES) lang.add(new Option(l.name, l.code));
+lang.value = localStorage.getItem("lang") ?? AUTO;
+if (lang.selectedIndex < 0) lang.value = AUTO;
+lang.addEventListener("change", () => localStorage.setItem("lang", lang.value));
 
 setState("loading");
 bar(null);

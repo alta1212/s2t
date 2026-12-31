@@ -44,6 +44,8 @@ button:disabled, select:disabled { opacity: .5; cursor: default; }
 .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
 .lang { flex: 1 1 200px; display: flex; align-items: center; gap: 10px; white-space: nowrap; color: var(--muted); }
 .lang select { flex: 1; min-width: 0; color: var(--text); }
+.music { display: flex; align-items: center; gap: 8px; min-height: 28px; flex-basis: 100%; color: var(--muted); }
+.music input { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
 .record { display: inline-flex; align-items: center; gap: 9px; background: var(--ink); border-color: var(--ink); color: var(--on-ink); font-weight: 600; }
 .record i { width: 11px; height: 11px; border-radius: 50%; background: light-dark(#ff7a66, #c4321f); }
 .record.on { background: var(--rec); border-color: var(--rec); }
