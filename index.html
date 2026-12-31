@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Chữ Chạy: chuyển giọng nói thành văn bản</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23163a36'/%3E%3Crect x='6' y='12' width='11' height='8' rx='2' fill='%23ffd84d'/%3E%3Crect x='19' y='14' width='7' height='4' rx='2' fill='%23fff' opacity='.6'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <header>
+    <h1>Chữ <mark>Chạy</mark></h1>
+    <p>Nhận dạng ngay trong trình duyệt, âm thanh không rời khỏi máy bạn.</p>
+  </header>
+
+  <main>
+    <section class="source">
+      <div class="controls">
+        <label class="lang">Ngôn ngữ <select id="lang"></select></label>
+        <button id="record" class="record" disabled><i aria-hidden="true"></i><span>Ghi âm</span></button>
+        <button id="open" disabled>Mở tệp</button>
+        <input id="file" type="file" accept="audio/*,video/*" hidden>
+      </div>
+
+      <div id="stage" class="stage" data-kind="empty">
+        <p class="hint">Kéo thả video hoặc âm thanh vào đây</p>
+        <canvas id="meter" aria-hidden="true"></canvas>
+        <video id="player" controls controlslist="nofullscreen" playsinline></video>
+        <p id="caption" class="caption" aria-hidden="true"></p>
+        <button id="full" class="full">Toàn màn hình</button>
+      </div>
+
+      <div class="status">
+        <p id="status" role="status">Đang khởi động…</p>
+        <progress id="progress" aria-labelledby="status" hidden></progress>
+      </div>
+    </section>
+
+    <section class="result">
+      <div class="toolbar">
+        <div class="views">
+          <button data-view="text" aria-pressed="true">Văn bản</button>
+          <button data-view="json" aria-pressed="false">JSON</button>
+        </div>
+        <div id="exports" class="exports">
+          <button data-export="copy">Sao chép</button>
+          <button data-export="srt">SRT</button>
+          <button data-export="vtt">VTT</button>
+          <button data-export="json">JSON</button>
+          <button data-export="txt">TXT</button>
+          <button data-export="wav" hidden>WAV</button>
+        </div>
+      </div>
+      <div id="text" class="text" tabindex="0" role="group" aria-label="Bản chép lời. Phím mũi tên trái, phải để nghe từng chữ, phím cách để phát hoặc dừng."></div>
+      <pre id="json" class="json" tabindex="0" aria-label="JSON có mốc thời gian" hidden></pre>
+    </section>
+  </main>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
